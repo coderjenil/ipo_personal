@@ -3,12 +3,14 @@ class IPO {
   final String name;
   final double investedAmount;
   final Map<String, PersonInvestment> persons;
+  final String? listingDate;  // ✅ ADDED
 
   IPO({
     required this.id,
     required this.name,
     required this.investedAmount,
     this.persons = const {},
+    this.listingDate,  // ✅ ADDED
   });
 
   Map<String, dynamic> toJson() => {
@@ -16,6 +18,7 @@ class IPO {
     'name': name,
     'investedAmount': investedAmount,
     'persons': persons.map((key, value) => MapEntry(key, value.toJson())),
+    'listingDate': listingDate,  // ✅ ADDED
   };
 
   factory IPO.fromJson(Map<String, dynamic> json) => IPO(
@@ -23,16 +26,18 @@ class IPO {
     name: json['name'],
     investedAmount: (json['investedAmount'] ?? 0.0).toDouble(),
     persons: (json['persons'] as Map<String, dynamic>?)
-        ?.map((key, value) => MapEntry(key, PersonInvestment.fromJson(value)))
+        ?.map((key, value) =>
+        MapEntry(key, PersonInvestment.fromJson(value)))
         ?? {},
+    listingDate: json['listingDate'],  // ✅ ADDED
   );
 }
-
 class PersonInvestment {
   final double invested;
   final double? withdrawn; // ✅ Optional now
   final String? bankName; // ✅ NEW
   final String status; // ✅ NEW: pending/allotted/not_allotted
+  final bool instantChargePaid;
 
   double get profit => (withdrawn ?? 0) - invested;
 
@@ -40,6 +45,7 @@ class PersonInvestment {
     required this.invested,
     this.withdrawn,
     this.bankName,
+    this.instantChargePaid = false,
     this.status = 'pending', // ✅ Default status
   });
 
@@ -48,6 +54,7 @@ class PersonInvestment {
     'withdrawn': withdrawn,
     'bankName': bankName,
     'status': status,
+    'instantChargePaid': instantChargePaid,
   };
 
   factory PersonInvestment.fromJson(Map<String, dynamic> json) => PersonInvestment(
@@ -55,6 +62,7 @@ class PersonInvestment {
     withdrawn: json['withdrawn'] != null ? (json['withdrawn'] as num).toDouble() : null,
     bankName: json['bankName'],
     status: json['status'] ?? 'pending',
+    instantChargePaid: json['instantChargePaid'] ?? false,
   );
 }
 

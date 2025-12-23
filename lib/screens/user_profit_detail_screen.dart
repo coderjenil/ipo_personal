@@ -17,6 +17,98 @@ class UserProfitDetailScreen extends StatelessWidget {
     required this.controller,
   });
 
+  // ✅ NEW: Mark IPO instant charge as paid
+  Future<void> _markIPOChargePaid(BuildContext context, String ipoName, double chargeAmount) async {
+    final ipo = controller.ipos.firstWhere((i) => i.name == ipoName);
+    final investment = ipo.persons[userName];
+
+    if (investment?.instantChargePaid == true) {
+      Get.snackbar(
+        'Already Paid',
+        'Charge for $ipoName already marked as paid',
+        backgroundColor: Colors.orange.shade600,
+        colorText: Colors.white,
+      );
+      return;
+    }
+
+    final confirm = await Get.dialog<bool>(
+      AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: Row(
+          children: [
+            Icon(Icons.payment, color: Colors.green, size: 28),
+            SizedBox(width: 12),
+            Text('Mark as Paid?'),
+          ],
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Mark instant charge as PAID for:'),
+            SizedBox(height: 8),
+            Text(ipoName, style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+            SizedBox(height: 12),
+            Container(
+              padding: EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: Colors.green.shade50,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: Colors.green.shade200),
+              ),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text('Amount:', style: TextStyle(fontWeight: FontWeight.bold)),
+                  Text('₹${chargeAmount.toStringAsFixed(0)}',
+                      style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.green.shade800)),
+                ],
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Get.back(result: false),
+            child: Text('Cancel'),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: Colors.green),
+            onPressed: () => Get.back(result: true),
+            child: Text('Mark as Paid'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirm == true) {
+      final iposList = await DataService.getIpos();
+      final ipoIndex = iposList.indexWhere((i) => i.name == ipoName);
+
+      if (ipoIndex != -1) {
+        final updatedInvestment = PersonInvestment(
+          invested: investment!.invested,
+          withdrawn: investment.withdrawn,
+          status: investment.status,
+          bankName: investment.bankName,
+          instantChargePaid: true,
+        );
+
+        iposList[ipoIndex].persons[userName] = updatedInvestment;
+        await DataService.saveIpos(iposList);
+        await controller.loadData();
+
+        Get.snackbar(
+          'Success',
+          'Charge marked as PAID for $ipoName',
+          backgroundColor: Colors.green.shade600,
+          colorText: Colors.white,
+        );
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Obx(() {
@@ -138,10 +230,26 @@ class UserProfitDetailScreen extends StatelessWidget {
                       style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
                     ),
                     SizedBox(height: 12),
-                    ...breakdown.map((item) {
-                      final ipoName = item['ipoName'] as String;
-                      final profit = item['profit'] as double;
-                      final tax = item['tax'] as double;
+
+                    // ✅ NEW: IPO-wise breakdown with payment buttons
+                    ...controller.ipos
+                        .where((ipo) => ipo.persons.containsKey(userName))
+                        .map((ipo) {
+                      final investment = ipo.persons[userName]!;
+
+                      // Calculate instant charge for this IPO
+                      double ipoInstantCharge = 0;
+                      if (person.userType == 'percent10' || person.userType == 'mixed') {
+                        ipoInstantCharge = investment.profit * 0.1;
+                      } else if (person.userType == 'percent30') {
+                        ipoInstantCharge = investment.profit * 0.3;
+                      }
+
+                      // Calculate 20% tax for this IPO
+                      double ipo20Tax = 0;
+                      if (person.userType == 'mixed' || person.userType == 'tax20') {
+                        ipo20Tax = investment.profit * 0.2;
+                      }
 
                       return Card(
                         margin: EdgeInsets.only(bottom: 12),
@@ -150,27 +258,129 @@ class UserProfitDetailScreen extends StatelessWidget {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text(
-                                ipoName,
-                                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                              Row(
+                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      ipo.name,
+                                      style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                                    ),
+                                  ),
+                                  Text(
+                                    '₹${investment.profit.toStringAsFixed(0)}',
+                                    style: TextStyle(
+                                      fontSize: 16,
+                                      fontWeight: FontWeight.bold,
+                                      color: investment.profit >= 0 ? Colors.green : Colors.red,
+                                    ),
+                                  ),
+                                ],
                               ),
                               SizedBox(height: 8),
                               Row(
                                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                                 children: [
-                                  Text('Profit:', style: TextStyle(color: Colors.grey[600])),
-                                  Text('₹${profit.toStringAsFixed(0)}',
-                                      style: TextStyle(fontWeight: FontWeight.bold)),
+                                  Text('Invested:', style: TextStyle(color: Colors.grey[600], fontSize: 13)),
+                                  Text('₹${investment.invested.toStringAsFixed(0)}',
+                                      style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
                                 ],
                               ),
-                              if (person.userType == 'mixed') ...[
+                              if (investment.withdrawn != null) ...[
                                 SizedBox(height: 4),
                                 Row(
                                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                                   children: [
-                                    Text('20% Tax:', style: TextStyle(color: Colors.orange[600])),
-                                    Text('₹${tax.toStringAsFixed(0)}',
-                                        style: TextStyle(fontWeight: FontWeight.bold, color: Colors.orange)),
+                                    Text('Withdrawn:', style: TextStyle(color: Colors.grey[600], fontSize: 13)),
+                                    Text('₹${investment.withdrawn!.toStringAsFixed(0)}',
+                                        style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
+                                  ],
+                                ),
+                              ],
+
+                              // ✅ Show instant charge with payment button
+                              if (ipoInstantCharge > 0) ...[
+                                SizedBox(height: 8),
+                                Divider(height: 1),
+                                SizedBox(height: 8),
+                                Row(
+                                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    Row(
+                                      children: [
+                                        Text('Instant Charge:',
+                                            style: TextStyle(color: Colors.orange[700], fontSize: 13, fontWeight: FontWeight.bold)),
+                                        SizedBox(width: 8),
+                                        Container(
+                                          padding: EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                          decoration: BoxDecoration(
+                                            color: investment.instantChargePaid == true
+                                                ? Colors.green.shade50
+                                                : Colors.orange.shade50,
+                                            borderRadius: BorderRadius.circular(8),
+                                          ),
+                                          child: Text(
+                                            investment.instantChargePaid == true ? '✓ PAID' : 'PENDING',
+                                            style: TextStyle(
+                                              fontSize: 9,
+                                              fontWeight: FontWeight.bold,
+                                              color: investment.instantChargePaid == true
+                                                  ? Colors.green.shade700
+                                                  : Colors.orange.shade700,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    Row(
+                                      children: [
+                                        Text(
+                                          '₹${ipoInstantCharge.toStringAsFixed(0)}',
+                                          style: TextStyle(fontWeight: FontWeight.bold, color: Colors.orange, fontSize: 14),
+                                        ),
+                                        if (investment.instantChargePaid != true) ...[
+                                          SizedBox(width: 8),
+                                          InkWell(
+                                            onTap: () => _markIPOChargePaid(context, ipo.name, ipoInstantCharge),
+                                            child: Container(
+                                              padding: EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                              decoration: BoxDecoration(
+                                                color: Colors.orange,
+                                                borderRadius: BorderRadius.circular(6),
+                                              ),
+                                              child: Row(
+                                                mainAxisSize: MainAxisSize.min,
+                                                children: [
+                                                  Icon(Icons.payment, color: Colors.white, size: 14),
+                                                  SizedBox(width: 4),
+                                                  Text(
+                                                    'Mark Paid',
+                                                    style: TextStyle(
+                                                      color: Colors.white,
+                                                      fontSize: 11,
+                                                      fontWeight: FontWeight.bold,
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ],
+                                    ),
+                                  ],
+                                ),
+                              ],
+
+                              // ✅ Show 20% tax
+                              if (ipo20Tax > 0) ...[
+                                SizedBox(height: 4),
+                                Row(
+                                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    Text('20% Tax:', style: TextStyle(color: Colors.purple[600], fontSize: 13)),
+                                    Text('₹${ipo20Tax.toStringAsFixed(0)}',
+                                        style: TextStyle(fontWeight: FontWeight.bold, color: Colors.purple)),
                                   ],
                                 ),
                               ],
@@ -180,8 +390,8 @@ class UserProfitDetailScreen extends StatelessWidget {
                       );
                     }).toList(),
 
-                    // 20% Tax Section (Only for mixed type)
-                    if (person.userType == 'mixed' && tax20Percent > 0) ...[
+                    // 20% Tax Section (For mixed and tax20 types)
+                    if ((person.userType == 'mixed' || person.userType == 'tax20') && tax20Percent > 0) ...[
                       SizedBox(height: 24),
                       Divider(thickness: 2),
                       SizedBox(height: 16),
@@ -447,6 +657,8 @@ class UserProfitDetailScreen extends StatelessWidget {
         return '30% Charge';
       case 'mixed':
         return '10% + 20% Tax';
+      case 'tax20':  // ✅ NEW: 5th user type
+        return '20% Tax Only';
       default:
         return 'Unknown';
     }
